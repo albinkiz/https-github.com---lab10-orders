@@ -1,0 +1,31 @@
+# Запустите Lab10Application отдельно.
+# Получите ID товаров через GET. Для примера нужны 3 ручки и 2 блокнота.
+# После POST замените orderId; ID товаров — фактические, не гарантированно 1 и 2.
+@baseUrl = http://127.0.0.1:8080
+@firstId = 1
+@secondId = 2
+@orderId = 999999
+
+### Список товаров
+GET {{baseUrl}}/api/products
+
+### Оформление 201
+POST {{baseUrl}}/api/orders
+Content-Type: application/json
+
+{"items":[{"productId":{{firstId}},"quantity":3},{"productId":{{secondId}},"quantity":2}]}
+
+### Чтение 200
+GET {{baseUrl}}/api/orders/{{orderId}}
+
+### CSV 200
+GET {{baseUrl}}/api/orders/{{orderId}}/export
+
+### Отмена 200, повтор 409
+POST {{baseUrl}}/api/orders/{{orderId}}/cancel
+
+### Ошибка validation 400
+POST {{baseUrl}}/api/orders
+Content-Type: application/json
+
+{"items":[]}

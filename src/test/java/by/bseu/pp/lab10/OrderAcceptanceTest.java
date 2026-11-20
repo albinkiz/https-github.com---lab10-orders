@@ -1,0 +1,32 @@
+package by.bseu.pp.lab10;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.MediaType;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import java.nio.charset.StandardCharsets;
+class OrderAcceptanceTest extends OrderTestSupport {
+ @Test void placeTwoProducts() throws Exception {mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(TWO)).andExpect(status().isCreated()).andExpect(header().string("Location","/api/orders/1")).andExpect(jsonPath("$.status").value("CONFIRMED")).andExpect(jsonPath("$.total").value(23.30)).andExpect(jsonPath("$.items.length()").value(2));assertEquals(97,stock(1));assertEquals(18,stock(2));assertEquals(1,rows("customer_orders"));assertEquals(2,rows("order_items"));}
+ @Test void getOrder() throws Exception {long id=place(TWO);mvc.perform(get("/api/orders/"+id)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id)).andExpect(jsonPath("$.items[0].unitPrice").value(2.5));}
+ @Test void getAbsent404() throws Exception {mvc.perform(get("/api/orders/999")).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));}
+ @Test void cancelRestoresAll() throws Exception {long id=place(TWO);mvc.perform(post("/api/orders/"+id+"/cancel")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));assertEquals(100,stock(1));assertEquals(20,stock(2));assertEquals(2,rows("order_items"));}
+ @Test void persistedCancelledStatus() throws Exception {long id=place(TWO);mvc.perform(post("/api/orders/"+id+"/cancel")).andExpect(status().isOk());mvc.perform(get("/api/orders/"+id)).andExpect(jsonPath("$.status").value("CANCELLED"));assertEquals("CANCELLED",jdbc.queryForObject("SELECT status FROM customer_orders WHERE id=?",String.class,id));}
+ @Test void cancelAbsent404() throws Exception {mvc.perform(post("/api/orders/999/cancel")).andExpect(status().isNotFound());}
+ @Test void noDuplicateProducts() throws Exception {mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(TWO.replace("\"productId\":2","\"productId\":1"))).andExpect(status().isConflict());assertEquals(0,rows("customer_orders"));assertEquals(100,stock(1));}
+ @Test void missingProduct404() throws Exception {mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(TWO.replace("\"productId\":2","\"productId\":999"))).andExpect(status().isNotFound());assertEquals(100,stock(1));assertEquals(0,rows("customer_orders"));}
+ @Test void shortageFirstItem() throws Exception {mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(TWO.replace("\"quantity\":3","\"quantity\":101"))).andExpect(status().isConflict());assertEquals(100,stock(1));assertEquals(20,stock(2));assertEquals(0,rows("order_items"));assertEquals(0,rows("customer_orders"));}
+ @Test void canOrderAllStock() throws Exception {place("{\"items\":[{\"productId\":1,\"quantity\":100}]}");assertEquals(0,stock(1));}
+ @Test void immutablePriceSnapshot() throws Exception {long id=place(TWO);jdbc.update("UPDATE products SET price=99.99,name='Новое имя' WHERE id=1");mvc.perform(get("/api/orders/"+id)).andExpect(jsonPath("$.total").value(23.30)).andExpect(jsonPath("$.items[0].unitPrice").value(2.5)).andExpect(jsonPath("$.items[0].name").value("Ручка"));}
+ @Test void cannotDeleteReferencedProduct() throws Exception {place(TWO);mvc.perform(delete("/api/products/1")).andExpect(status().isConflict());assertEquals(2,rows("products"));}
+ @Test void cancelCapacityRollback() throws Exception {long id=place(TWO);jdbc.update("UPDATE products SET quantity=1000000 WHERE id=2");mvc.perform(post("/api/orders/"+id+"/cancel")).andExpect(status().isConflict());assertEquals(97,stock(1));assertEquals(1000000,stock(2));assertEquals("CONFIRMED",jdbc.queryForObject("SELECT status FROM customer_orders WHERE id=?",String.class,id));}
+ @Test void successfulOrderAfterRejectedOrder() throws Exception {mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(TWO.replace("\"quantity\":2","\"quantity\":21"))).andExpect(status().isConflict());place(TWO);assertEquals(1,rows("customer_orders"));assertEquals(97,stock(1));}
+ @ParameterizedTest @ValueSource(strings={"{}","{\"items\":null}","{\"items\":[]}","{\"items\":[null]}","{\"items\":[{}]}","{\"items\":[{\"productId\":0,\"quantity\":1}]}","{\"items\":[{\"productId\":1,\"quantity\":0}]}","{\"items\":[{\"productId\":1,\"quantity\":10001}]}"})
+ void validation400(String body) throws Exception {mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));assertEquals(0,rows("customer_orders"));assertEquals(100,stock(1));}
+ @Test void tooManyItems400() throws Exception {String item="{\"productId\":1,\"quantity\":1}";String body="{\"items\":["+String.join(",",java.util.Collections.nCopies(11,item))+"]}";mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());}
+ @Test void malformed400() throws Exception {mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content("{")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("BAD_REQUEST"));}
+ @Test void exportCsvHeadersAndContent() throws Exception {long id=place(TWO);var r=mvc.perform(get("/api/orders/"+id+"/export")).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("text/csv")).andExpect(header().string("Content-Disposition","attachment; filename=\"order-"+id+".csv\"")).andReturn();String csv=r.getResponse().getContentAsString(StandardCharsets.UTF_8);assertTrue(csv.startsWith("orderId,status,productId,sku,name,unitPrice,quantity,lineTotal\r\n"));assertTrue(csv.contains(",PEN-001,Ручка,2.50,3,7.50\r\n"));}
+ @Test void cancelledExport() throws Exception {long id=place(TWO);mvc.perform(post("/api/orders/"+id+"/cancel")).andExpect(status().isOk());String csv=mvc.perform(get("/api/orders/"+id+"/export")).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);assertTrue(csv.contains(",CANCELLED,"));}
+ @Test void exportAbsent404() throws Exception {mvc.perform(get("/api/orders/999/export")).andExpect(status().isNotFound());}
+}
