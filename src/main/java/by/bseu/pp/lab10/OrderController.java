@@ -11,7 +11,9 @@ public class OrderController {
  @PostMapping(consumes=MediaType.APPLICATION_JSON_VALUE)
  public ResponseEntity<OrderResponse> place(@Valid @RequestBody OrderRequest request){
   // TODO 3: вызвать Service, вернуть 201, Location и DTO.
-  throw new UnsupportedOperationException("TODO 3");
+  OrderResponse result = service.place(request);
+  URI location = URI.create("/api/orders/" + result.id());
+  return ResponseEntity.created(location).body(result);
  }
  @GetMapping("/{id}") public OrderResponse get(@PathVariable long id){return service.get(id);}
  @PostMapping("/{id}/cancel") public OrderResponse cancel(@PathVariable long id){return service.cancel(id);}

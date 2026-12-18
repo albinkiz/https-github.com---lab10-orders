@@ -20,7 +20,7 @@ public class JdbcOrderRepository implements OrderRepository {
  public Optional<OrderResponse> findById(long id){
   var lines=jdbc.query("SELECT * FROM order_items WHERE order_id=? ORDER BY product_id",(r,n)->new OrderLine(r.getLong("product_id"),r.getString("sku"),r.getString("name"),r.getBigDecimal("unit_price"),r.getInt("quantity")),id);
   // DEFECT C: статус ответа должен соответствовать сохранённому статусу.
-  return jdbc.query("SELECT * FROM customer_orders WHERE id=?",(r,n)->new OrderResponse(r.getLong("id"),"CONFIRMED",r.getBigDecimal("total"),lines),id).stream().findFirst();
+  return jdbc.query("SELECT * FROM customer_orders WHERE id=?",(r,n)->new OrderResponse(r.getLong("id"),r.getString("status"),r.getBigDecimal("total"),lines),id).stream().findFirst();
  }
  public boolean markCancelled(long id){return jdbc.update("UPDATE customer_orders SET status='CANCELLED' WHERE id=? AND status='CONFIRMED'",id)==1;}
 }
